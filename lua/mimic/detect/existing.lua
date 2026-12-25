@@ -42,7 +42,10 @@ local defaults = {
     if type(source) ~= "number" then
       return {}
     end
-    return vim.lsp.get_clients({ bufnr = source })
+    -- A stopping client is still listed until its server answers the shutdown.
+    return vim.tbl_filter(function(client)
+      return not client:is_stopped()
+    end, vim.lsp.get_clients({ bufnr = source }))
   end,
   lsp_is_enabled = function(name)
     if type(vim.lsp.is_enabled) ~= "function" then
@@ -104,15 +107,19 @@ local function mark(sources, name, tag)
   end
 end
 
----Collect formatter or linter names for a filetype from a conform or
----nvim-lint style map, including the "*" fallback.
-local function names_for_map(map, filetype)
+---Collect formatter names for a filetype from a conform style map, including
+---the "*" fallback. conform also accepts a function of the buffer number.
+local function names_for_map(map, filetype, source)
   local names = {}
   if type(map) ~= "table" then
     return names
   end
 
   local function append(value)
+    if type(value) == "function" and type(source) == "number" then
+      local ok, result = pcall(value, source)
+      value = ok and result or nil
+    end
     if type(value) == "table" then
       for _, name in ipairs(value) do
         if type(name) == "string" then
@@ -182,46 +189,29 @@ local function ledger(env, getter)
   return entries
 end
 
----Return the value mimic wrote for a filetype, if it still matches.
+---Undo mimic's own entry in a copy of a formatter or linter map.
 ---
 ---Detection ignores what mimic itself applied, so the plan explains what mimic
 ---would do instead of echoing its own effect. A user edit that replaced the
 ---value no longer matches the ledger and is reported normally.
 ---
 ---@param env table
----@param kind "format"|"lint"
+---@param getter "format_edits"|"lint_edits"
 ---@param map table
 ---@param filetype string
----@return boolean
-local function mimic_owns(env, kind, map, filetype)
-  local getter = kind == "format" and "format_edits" or "lint_edits"
-  local edits = ledger(env, getter)
-  if edits == nil then
-    return false
-  end
-
-  local current = map[filetype]
-  for _, edit in ipairs(edits) do
-    if edit.ft == filetype then
-      local recorded = edit.value
-      if recorded == nil then
-        recorded = edit.names
+---@return table map The same map when mimic does not own the entry.
+local function without_mimic(env, getter, map, filetype)
+  for _, edit in ipairs(ledger(env, getter) or {}) do
+    if edit.ft == filetype and edit.value ~= nil and vim.deep_equal(map[filetype], edit.value) then
+      local copy = {}
+      for key, value in pairs(map) do
+        copy[key] = value
       end
-      return recorded ~= nil and vim.deep_equal(current, recorded)
+      copy[filetype] = edit.previous
+      return copy
     end
   end
-  return false
-end
-
----Copy a formatter or linter map without the filetype key.
-local function without_filetype(map, filetype)
-  local copy = {}
-  for key, value in pairs(map) do
-    if key ~= filetype then
-      copy[key] = value
-    end
-  end
-  return copy
+  return map
 end
 
 ---Client ids that mimic started itself.
@@ -334,11 +324,8 @@ function M.format(source, language, env)
 
   local conform = env.conform()
   if conform and type(conform.formatters_by_ft) == "table" then
-    local map = conform.formatters_by_ft
-    if mimic_owns(env, "format", map, filetype) then
-      map = without_filetype(map, filetype)
-    end
-    for _, name in ipairs(names_for_map(map, filetype)) do
+    local map = without_mimic(env, "format_edits", conform.formatters_by_ft, filetype)
+    for _, name in ipairs(names_for_map(map, filetype, source)) do
       result.configured[name] = true
       mark(result.sources, name, "runtime")
     end
@@ -354,7 +341,7 @@ function M.format(source, language, env)
 
   local lazy = env.lazyvim_opts("conform.nvim")
   if type(lazy) == "table" and type(lazy.formatters_by_ft) == "table" then
-    for _, name in ipairs(names_for_map(lazy.formatters_by_ft, filetype)) do
+    for _, name in ipairs(names_for_map(lazy.formatters_by_ft, filetype, source)) do
       result.configured[name] = true
       mark(result.sources, name, "lazyvim")
     end
@@ -392,14 +379,10 @@ function M.lint(source, language, env)
   local lint = env.lint()
 
   if lint and type(lint.linters_by_ft) == "table" then
-    local map = lint.linters_by_ft
-    local filtered = mimic_owns(env, "lint", map, filetype)
-    if filtered then
-      map = without_filetype(map, filetype)
-    end
+    local map = without_mimic(env, "lint_edits", lint.linters_by_ft, filetype)
 
     local names
-    if not filtered and type(lint._resolve_linter_by_ft) == "function" then
+    if map == lint.linters_by_ft and type(lint._resolve_linter_by_ft) == "function" then
       local ok, resolved = pcall(lint._resolve_linter_by_ft, filetype)
       names = ok and resolved or lint_names(map, filetype)
     else

@@ -5,6 +5,9 @@
 --- enabled by the plan, it replaces the entry and records the previous value
 --- so revert can restore it exactly. It also creates a trigger autocmd when no
 --- other nvim-lint trigger is present, so linting works with zero options.
+---
+--- nvim-lint only accepts a plain list per filetype. Two open projects can need
+--- different linters, so the entry follows the buffer that is entered or written.
 
 local Registry = require("mimic.registry")
 local State = require("mimic.apply.state")
@@ -23,6 +26,35 @@ local function load_lint(env)
   return required
 end
 
+---Point a filetype entry at one buffer's linters.
+---
+---Without a choice for the buffer, the entry goes back to what it was. An entry
+---someone else replaced is left alone.
+local function point(edit, map, bufnr)
+  if not vim.deep_equal(map[edit.ft], edit.value) then
+    return
+  end
+  local choice = edit.choices[bufnr]
+  if choice ~= nil then
+    map[edit.ft] = vim.deepcopy(choice)
+  else
+    map[edit.ft] = edit.previous
+  end
+  edit.value = vim.deepcopy(map[edit.ft])
+end
+
+---Make nvim-lint use a buffer's own linters for its filetype.
+---
+---@param bufnr integer
+---@param env table Injectable Neovim access.
+function M.sync(bufnr, env)
+  local edit = State.lint_edit(vim.bo[bufnr].filetype)
+  local lint = env.loaded("lint")
+  if edit and lint and type(lint.linters_by_ft) == "table" then
+    point(edit, lint.linters_by_ft, bufnr)
+  end
+end
+
 ---Apply the lint category of a plan.
 ---
 ---@param entry table plan.categories.lint
@@ -30,7 +62,13 @@ end
 ---@param env table Injectable Neovim access.
 ---@return table|nil
 function M.apply(entry, context, env)
+  local filetype = context.filetype
+  local edit = State.lint_edit(filetype)
   if not entry or (entry.action ~= "select" and entry.action ~= "override") then
+    if edit then
+      edit.choices[context.bufnr] = nil
+      M.sync(vim.api.nvim_get_current_buf(), env)
+    end
     return nil
   end
 
@@ -52,32 +90,27 @@ function M.apply(entry, context, env)
     return { category = "lint", owner = entry.owner, status = "skipped", reason = "unknown lint binding" }
   end
 
-  local filetype = context.filetype
   local current = map[filetype]
-  local override = entry.action == "override"
-
-  if override then
-    local recorded = State.lint_value(filetype)
-    local deep_equal = env.deep_equal or vim.deep_equal
-    if recorded ~= nil and deep_equal(current, recorded) then
-      return { category = "lint", owner = entry.owner, status = "skipped", reason = "already overridden by mimic" }
-    end
-  elseif type(current) == "table" and #current > 0 then
+  local owned = edit ~= nil and vim.deep_equal(current, edit.value)
+  if not owned and entry.action == "select" and type(current) == "table" and #current > 0 then
     return { category = "lint", owner = entry.owner, status = "skipped", reason = "linters already set" }
   end
 
   local names = { binding.linter }
-  local replaced = entry.previous and { owner = entry.previous.owner, label = entry.previous.label } or nil
+  local choices = edit and edit.choices or {}
+  if owned and vim.deep_equal(choices[context.bufnr], names) then
+    return { category = "lint", owner = entry.owner, status = "skipped", reason = "already applied by mimic" }
+  end
+
   local patched = M.patch_definition(binding, env)
-  State.upsert_lint_edit({
-    ft = filetype,
-    previous = current,
-    names = names,
-    value = { binding.linter },
-    replaced = replaced,
-    patched = patched,
-  })
-  map[filetype] = names
+  choices[context.bufnr] = names
+  if not owned then
+    edit = { ft = filetype, previous = current, choices = choices, value = vim.deepcopy(current) }
+    State.upsert_lint_edit(edit)
+  end
+  edit.replaced = entry.previous and { owner = entry.previous.owner, label = entry.previous.label } or nil
+  edit.patched = patched
+  point(edit, map, vim.api.nvim_get_current_buf())
 
   if patched then
     return {
@@ -121,8 +154,12 @@ function M.patch_definition(binding, env)
     return { name = name, field = "ignore_exitcode", status = "skipped", reason = "definition not found" }
   end
 
-  local previous = definition.ignore_exitcode
-  if previous ~= nil then
+  for _, edit in ipairs(State.def_edits()) do
+    if edit.name == name and edit.field == "ignore_exitcode" then
+      return { name = name, field = "ignore_exitcode", status = "applied" }
+    end
+  end
+  if definition.ignore_exitcode ~= nil then
     return { name = name, field = "ignore_exitcode", status = "kept", reason = "user config" }
   end
 

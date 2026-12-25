@@ -46,20 +46,6 @@ local function provider_available(binding, env)
   return nil
 end
 
----Completion settings from the passed config.
----
----Falls back to the module defaults so callers that do not thread config keep
----the zero-option behavior.
----
----@param config table|nil
----@return table
-local function completion_settings(config)
-  if type(config) == "table" and type(config.completion) == "table" then
-    return config.completion
-  end
-  return require("mimic.config").defaults.completion
-end
-
 ---True when the client advertises textDocument/completion.
 local function provides_completion(client_id, env)
   local client = env.get_client_by_id(client_id)
@@ -70,24 +56,14 @@ local function provides_completion(client_id, env)
   return caps.completionProvider ~= nil
 end
 
----Tool id that owns a server name, falling back to the server name itself.
----
----Completion records made at attach time no longer carry the plan entry, so
----the owner is looked up from the registry by server name instead.
----
----@param name string|integer client server name, or the bare client id
----@return string
-local function owner_for(name)
-  if type(name) ~= "string" then
-    return tostring(name)
-  end
-  for _, tool in ipairs(Registry.tools()) do
-    local binding = tool.categories and tool.categories.lsp
-    if binding and binding.server == name then
-      return tool.id
+---Ledger record of a client mimic started, or nil.
+local function recorded_client(id)
+  for _, client in ipairs(State.clients()) do
+    if client.id == id then
+      return client
     end
   end
-  return name
+  return nil
 end
 
 ---Fill in builtin completion for a client mimic owns, at attach time.
@@ -105,28 +81,20 @@ end
 ---
 ---@param bufnr integer buffer the client attached to
 ---@param client_id integer
----@param config table|nil Resolved config.
+---@param config table Resolved config.
 ---@param env table Injectable Neovim access.
 ---@return table|nil result status record, or nil when the client is not mimic's
 function M.enable_completion(bufnr, client_id, config, env)
-  local settings = completion_settings(config)
+  local settings = config.completion
   if settings.enabled ~= true then
     return { status = "skipped", reason = "completion disabled" }
   end
 
-  local owned = false
-  for _, client in ipairs(State.clients()) do
-    if client.id == client_id then
-      owned = true
-      break
-    end
-  end
-  if not owned then
+  local client = recorded_client(client_id)
+  if client == nil then
     return nil
   end
-
-  local client = env.get_client_by_id(client_id)
-  local owner = owner_for(client and client.name or client_id)
+  local owner = client.owner
 
   local engine = env.completion_engine()
   if type(engine) == "table" and engine.engine then
@@ -169,15 +137,6 @@ local function record_deferred(entry, reason)
   return { category = "lsp", owner = entry.owner, status = "deferred", reason = reason }
 end
 
-local function recorded_client(id)
-  for _, client in ipairs(State.clients()) do
-    if client.id == id then
-      return true
-    end
-  end
-  return false
-end
-
 ---Apply the lsp category of a plan.
 ---
 ---Completion is deliberately not filled in here: right after a start the
@@ -187,9 +146,8 @@ end
 ---@param entry table plan.categories.lsp
 ---@param context table Detection context.
 ---@param env table Injectable Neovim access.
----@param config table|nil Resolved config.
 ---@return table|nil
-function M.apply(entry, context, env, config)
+function M.apply(entry, context, env)
   if not entry or entry.action ~= "select" then
     return nil
   end
@@ -260,7 +218,7 @@ function M.apply(entry, context, env, config)
     return { category = "lsp", owner = entry.owner, status = "reused", client = id }
   end
 
-  State.add_client({ id = id, name = binding.server })
+  State.add_client({ id = id, name = binding.server, owner = entry.owner })
   return { category = "lsp", owner = entry.owner, status = "applied", client = id }
 end
 

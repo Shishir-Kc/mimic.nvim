@@ -160,7 +160,13 @@ local function applied_lines(applied)
   if #lint_edits > 0 then
     local parts = {}
     for _, edit in ipairs(lint_edits) do
-      local text = ("%s (%s)"):format(edit.ft, table.concat(edit.names or {}, ","))
+      local names = {}
+      for _, choice in pairs(edit.choices) do
+        for _, name in ipairs(choice) do
+          names[name] = true
+        end
+      end
+      local text = ("%s (%s)"):format(edit.ft, join_or_none(names))
       if edit.replaced and edit.replaced.label then
         text = text .. " over " .. edit.replaced.label
       end

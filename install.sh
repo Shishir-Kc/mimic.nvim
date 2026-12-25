@@ -10,8 +10,8 @@
 #
 # mimic never installs language tools itself: only an explicit :Mimic install
 # prompts a Mason download. This script only clones plugins, unless you pass
-# --tools / --tools-only, which install a default set of language tools through
-# Mason (opt-in, never implicit).
+# --tools / --tools-only, which run mimic's own Mason installer headlessly
+# (opt-in, never implicit).
 
 set -eu
 
@@ -36,12 +36,9 @@ mimic.nvim installer
   install.sh --help     this help
 
 LIST is a comma separated subset of: python,rust,c,java,js (default: all).
-"c" covers C and C++, "js" covers JavaScript and TypeScript. Default packages:
-  python  basedpyright ruff
-  rust    rust-analyzer   (rustfmt and clippy come from rustup)
-  c       clangd clang-format
-  java    jdtls google-java-format
-  js      typescript-language-server prettier eslint_d
+"c" covers C and C++, "js" covers JavaScript and TypeScript. mimic picks the
+packages, exactly as :Mimic install would outside a project, and lists the tools
+that have to come from somewhere else (rustup, LLVM, project dependencies).
 
 Language tools are downloaded only when you pass --tools or --tools-only (or
 run :Mimic install later). Combine with --demo to install them into the demo.
@@ -82,6 +79,9 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$DEMO" -eq 1 ] && [ "$TOOLS_ONLY" -eq 1 ]; then
+  die "--tools-only cannot be combined with --demo; use --demo --tools"
+fi
 
 command -v git >/dev/null 2>&1 || die "git is required (install git, then rerun)"
 command -v nvim >/dev/null 2>&1 || die "neovim (nvim) is required (install Neovim 0.11.3+, then rerun)"
@@ -89,8 +89,14 @@ command -v nvim >/dev/null 2>&1 || die "neovim (nvim) is required (install Neovi
 # Scratch dir for the one-off lua scripts nvim runs. Cleaned on exit.
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/mimic-install.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
-trap 'rm -rf "$TMP"' INT
-trap 'rm -rf "$TMP"' TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# From here on stdpath, lazy and Mason all resolve to the demo config.
+if [ "$DEMO" -eq 1 ]; then
+  NVIM_APPNAME=$DEMO_APPNAME
+  export NVIM_APPNAME
+fi
 
 # --- Ask Neovim for the real stdpaths and its version. Uses -l (no user init)
 # --- so the query is fast and deterministic; stdpath honors NVIM_APPNAME itself.
@@ -149,153 +155,33 @@ See https://github.com/Shishir-Kc/mimic.nvim#installation for details.
 MANUAL
 }
 
-# Map the requested languages to Mason package names. One language server plus
-# the usual formatter per language; alternatives (pyright, vtsls, ...) are left
-# to :Mimic install so two servers never compete for the same project.
-tool_packages() {
-  _langs=$(printf '%s' "$TOOL_LANGS" | tr ',' ' ')
-  [ "$_langs" = "all" ] && _langs="python rust c java js"
-  _out=""
-  for _lang in $_langs; do
-    case "$_lang" in
-      python) _out="$_out basedpyright ruff" ;;
-      rust) _out="$_out rust-analyzer" ;;
-      c | cpp | clang) _out="$_out clangd clang-format" ;;
-      java) _out="$_out jdtls google-java-format" ;;
-      js | ts | javascript | typescript)
-        _out="$_out typescript-language-server prettier eslint_d"
-        ;;
-      *) die "unknown language in --tools: $_lang (use python,rust,c,java,js)" ;;
-    esac
-  done
-  printf '%s\n' $_out | sort -u | tr '\n' ' '
+# Run a lua script inside the user's own config. No timeout(1): it would put nvim
+# in its own process group, where Ctrl-C cannot reach it.
+nvim_config() {
+  nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$1"
 }
 
-# Warn about runtimes Mason needs to build a package, before the long download.
-check_runtimes() {
-  case " $1 " in
-    *" typescript-language-server "* | *" prettier "* | *" eslint_d "*)
-      command -v npm >/dev/null 2>&1 || warn "npm not found: JS/TS tools will fail to install"
-      ;;
-  esac
-  case " $1 " in
-    *" basedpyright "* | *" ruff "*)
-      command -v python3 >/dev/null 2>&1 || warn "python3 not found: Python tools will fail to install"
-      ;;
-  esac
-  case " $1 " in
-    *" jdtls "* | *" google-java-format "*)
-      command -v java >/dev/null 2>&1 || warn "java not found: jdtls needs a JDK to run"
-      ;;
-  esac
-}
-
-# Install packages through Mason using the user's own config (so Mason's data
-# dir and registry match what mimic detects). $1 = NVIM_APPNAME or empty.
 install_tools() {
-  PACKAGES=$(tool_packages)
-  msg "Installing language tools via Mason: $PACKAGES"
-  check_runtimes "$PACKAGES"
-
   cat > "$TMP/tools.lua" <<'EOF'
-local pkgs = vim.split(vim.env.MIMIC_TOOLS or "", "%s+", { trimempty = true })
-
-local function finish(code)
-  vim.cmd((code == 0) and "qa!" or "cquit")
-end
-
-local lazy_ok, lazy = pcall(require, "lazy")
-if lazy_ok then
-  pcall(lazy.load, { plugins = { "mason.nvim" } })
-end
-
-local ok, mason = pcall(require, "mason")
+local ok, headless = pcall(require, "mimic.install.headless")
 if not ok then
-  print("tools-error: mason.nvim is not available in this config")
-  return finish(1)
+  print("mimic.nvim is missing from this config or too old for --tools; install or update it first")
 end
-if mason.has_setup ~= true and vim.fn.exists(":MasonInstall") ~= 2 then
-  pcall(mason.setup)
+if not ok or not headless.run(vim.env.MIMIC_LANGS) then
+  vim.cmd("cquit")
 end
-
-local registry = require("mason-registry")
-local refreshed = false
-registry.refresh(function() refreshed = true end)
-vim.wait(60000, function() return refreshed end, 100)
-
-local failed = 0
-for _, name in ipairs(pkgs) do
-  local got, pkg = pcall(registry.get_package, name)
-  if not got then
-    print(("tool-fail:%s:not in the Mason registry"):format(name))
-    failed = failed + 1
-  elseif pkg:is_installed() then
-    print(("tool-ok:%s:already installed"):format(name))
-  else
-    local done, err = false, nil
-    local started, handle = pcall(function()
-      return pkg:install({}, function(success, result)
-        if not success then err = tostring(result) end
-        done = true
-      end)
-    end)
-    if not started then
-      print(("tool-fail:%s:%s"):format(name, tostring(handle)))
-      failed = failed + 1
-    else
-      vim.wait(900000, function() return done end, 200)
-      if done and not err and pkg:is_installed() then
-        print(("tool-ok:%s:installed"):format(name))
-      else
-        local reason = (err or "timed out"):gsub("%s+", " "):sub(1, 160)
-        print(("tool-fail:%s:%s"):format(name, reason))
-        failed = failed + 1
-      end
-    end
-  end
-end
-print("tools-failed:" .. failed)
-finish(0)
 EOF
 
-  _appname=${1:-${NVIM_APPNAME:-}}
-  if command -v timeout >/dev/null 2>&1; then
-    TOOLS_OUT=$(env MIMIC_TOOLS="$PACKAGES" ${_appname:+NVIM_APPNAME="$_appname"} \
-      timeout 1800 nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$TMP/tools.lua" 2>&1) || true
-  else
-    TOOLS_OUT=$(env MIMIC_TOOLS="$PACKAGES" ${_appname:+NVIM_APPNAME="$_appname"} \
-      nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$TMP/tools.lua" 2>&1) || true
-  fi
-
-  printf '%s\n' "$TOOLS_OUT" | grep '^tools-error:' | while IFS= read -r line; do
-    warn "$line"
-  done
-  printf '%s\n' "$TOOLS_OUT" | grep '^tool-ok:' | while IFS=: read -r _ name note; do
-    msg "  ok    $name ($note)"
-  done
-  printf '%s\n' "$TOOLS_OUT" | grep '^tool-fail:' | while IFS=: read -r _ name note; do
-    warn "  FAIL  $name: $note"
-  done
-  if ! printf '%s\n' "$TOOLS_OUT" | grep -q '^tools-failed:'; then
-    warn "tool installer did not finish; run :Mimic install inside Neovim for details"
-  elif ! printf '%s\n' "$TOOLS_OUT" | grep -q '^tools-failed:0$'; then
-    warn "some tools failed; retry with :Mimic install or :Mason"
-  fi
-
-  case " $PACKAGES " in
-    *" rust-analyzer "*)
-      if command -v rustup >/dev/null 2>&1; then
-        msg "Rust: rustfmt and clippy come from rustup: rustup component add rustfmt clippy"
-      else
-        msg "Rust: install rustup for rustfmt and clippy (https://rustup.rs)"
-      fi
-      ;;
-  esac
+  msg "Installing language tools via Mason ($TOOL_LANGS)..."
+  MIMIC_LANGS=$TOOL_LANGS
+  export MIMIC_LANGS
+  nvim_config "$TMP/tools.lua" ||
+    die "some language tools were not installed; retry with --tools-only, :Mimic install or :Mason"
 }
 
 install() {
   if [ ! -f "$NVIM_CONFIG/init.lua" ]; then
-    die "$NVIM_CONFIG/init.lua not found; is this the right Neovim config? (NVIM_APPNAME=$NVIM_APPNAME)"
+    die "$NVIM_CONFIG/init.lua not found; is this the right Neovim config? (NVIM_APPNAME=${NVIM_APPNAME:-nvim})"
   fi
 
   # Is this a lazy.nvim config? The lockfile is the strongest signal.
@@ -360,12 +246,7 @@ end)
 EOF
 
   msg "Syncing lazy.nvim (cloning mimic.nvim and missing dependencies)..."
-  SYNC_OUT=sync-output
-  if command -v timeout >/dev/null 2>&1; then
-    SYNC_OUT=$(timeout 600 nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$TMP/sync.lua" 2>&1) || true
-  else
-    SYNC_OUT=$(nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$TMP/sync.lua" 2>&1) || true
-  fi
+  SYNC_OUT=$(nvim_config "$TMP/sync.lua" 2>&1) || true
 
   printf '%s\n' "$SYNC_OUT" | grep 'lazy-sync-error' | while IFS= read -r line; do
     warn "$line"
@@ -378,9 +259,7 @@ EOF
   else
     warn 'sync output missing; restart Neovim and check :Lazy'
   fi
-  if printf '%s\n' "$SYNC_OUT" | grep -q 'mimic-loadable:true'; then
-    : # module resolves; the plugin waits for VeryLazy like any spec
-  else
+  if ! printf '%s\n' "$SYNC_OUT" | grep -q 'mimic-loadable:true'; then
     warn 'mimic module not loadable yet; check :Lazy for the clone'
   fi
 
@@ -394,36 +273,31 @@ NEXT
 }
 
 demo() {
-  XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
-  XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
-  DEMO_CFG="$XDG_CONFIG_HOME/$DEMO_APPNAME"
-  DEMO_DATA="$XDG_DATA_HOME/$DEMO_APPNAME"
-
-  if [ -e "$DEMO_CFG" ] || [ -e "$DEMO_DATA" ]; then
-    die "$DEMO_APPNAME already exists; remove it first: rm -rf '$DEMO_CFG' '$DEMO_DATA'"
+  if [ -e "$NVIM_CONFIG" ] || [ -e "$NVIM_DATA" ]; then
+    die "$DEMO_APPNAME already exists; remove it first: rm -rf '$NVIM_CONFIG' '$NVIM_DATA'"
   fi
 
   msg "Building an isolated $DEMO_APPNAME config..."
-  mkdir -p "$DEMO_DATA/lazy"
+  mkdir -p "$NVIM_DATA/lazy"
 
   clone_plugin() { # url dir
     git clone --depth 1 --filter=blob:none "$1" "$2" ||
       { warn "git clone failed: $1"; exit 1; }
   }
   clone_plugin "https://github.com/folke/lazy.nvim.git" \
-    "$DEMO_DATA/lazy/lazy.nvim"
-  clone_plugin "$REPO_URL" "$DEMO_DATA/lazy/mimic.nvim"
+    "$NVIM_DATA/lazy/lazy.nvim"
+  clone_plugin "$REPO_URL" "$NVIM_DATA/lazy/mimic.nvim"
   clone_plugin "https://github.com/neovim/nvim-lspconfig.git" \
-    "$DEMO_DATA/lazy/nvim-lspconfig"
+    "$NVIM_DATA/lazy/nvim-lspconfig"
   clone_plugin "https://github.com/stevearc/conform.nvim.git" \
-    "$DEMO_DATA/lazy/conform.nvim"
+    "$NVIM_DATA/lazy/conform.nvim"
   clone_plugin "https://github.com/mfussenegger/nvim-lint.git" \
-    "$DEMO_DATA/lazy/nvim-lint"
+    "$NVIM_DATA/lazy/nvim-lint"
   clone_plugin "https://github.com/mason-org/mason.nvim.git" \
-    "$DEMO_DATA/lazy/mason.nvim"
+    "$NVIM_DATA/lazy/mason.nvim"
 
-  mkdir -p "$DEMO_CFG"
-  cat > "$DEMO_CFG/init.lua" <<'EOF'
+  mkdir -p "$NVIM_CONFIG"
+  cat > "$NVIM_CONFIG/init.lua" <<'EOF'
 -- mimic.nvim demo config, generated by install.sh --demo.
 -- Isolated through NVIM_APPNAME; the parent setup is untouched.
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
@@ -449,23 +323,17 @@ Demo config ready:
 Open a Rust file from a crate directory (one with Cargo.toml) and type a
 member access such as rand:: to see suggestions; :Mimic status explains what
 mimic detected. The demo is throwaway:
-  rm -rf '$DEMO_CFG' '$DEMO_DATA'
+  rm -rf '$NVIM_CONFIG' '$NVIM_DATA'
 NEXT
 }
 
 if [ "$TOOLS_ONLY" -eq 1 ]; then
-  [ "$DEMO" -eq 1 ] && die "--tools-only cannot be combined with --demo; use --demo --tools"
   [ -f "$NVIM_CONFIG/init.lua" ] || die "$NVIM_CONFIG/init.lua not found; is this the right Neovim config?"
-  install_tools ""
 elif [ "$DEMO" -eq 1 ]; then
   demo
-  if [ "$TOOLS" -eq 1 ]; then
-    NVIM_CONFIG="$DEMO_CFG"
-    install_tools "$DEMO_APPNAME"
-  fi
 else
   install
-  if [ "$TOOLS" -eq 1 ]; then
-    install_tools ""
-  fi
+fi
+if [ "$TOOLS" -eq 1 ]; then
+  install_tools
 fi

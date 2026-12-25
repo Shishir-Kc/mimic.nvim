@@ -22,6 +22,15 @@ local State = require("mimic.apply.state")
 local conform = require("conform")
 local lint = require("lint")
 
+-- conform entries mimic writes are functions of the buffer number.
+local function written(conform, filetype, bufnr)
+  local value = conform.formatters_by_ft[filetype]
+  if type(value) == "function" then
+    return value(bufnr or 1)
+  end
+  return value
+end
+
 State.reset()
 conform.formatters_by_ft = { python = { "black" } }
 lint.linters_by_ft = { python = { "flake8" } }
@@ -63,8 +72,8 @@ local clients_before = #vim.lsp.get_clients()
 local result = Apply.apply(1, context, plan, nil)
 
 eq(result.categories.format.status, "applied", "override applies the formatter")
-eq(conform.formatters_by_ft.python[1], "ruff_fix", "override writes ruff_fix")
-eq(conform.formatters_by_ft.python[2], "ruff_format", "override writes ruff_format")
+eq(written(conform, "python")[1], "ruff_fix", "override writes ruff_fix")
+eq(written(conform, "python")[2], "ruff_format", "override writes ruff_format")
 eq(result.categories.lint.status, "applied", "override applies the linter")
 eq(lint.linters_by_ft.python[1], "ruff", "override writes ruff")
 eq(#vim.lsp.get_clients(), clients_before, "override starts no LSP clients")

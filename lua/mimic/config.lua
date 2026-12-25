@@ -77,12 +77,12 @@ local function apply_boolean(resolved, opts, key, warnings)
   resolved[key] = value
 end
 
-local function apply_boolean_map(resolved, user, label, warnings)
+local function apply_boolean_map(resolved, user, label, plural, warnings)
   if user == nil then
     return
   end
   if type(user) ~= "table" then
-    warn(warnings, "'%ss' must be a table, keeping defaults", label)
+    warn(warnings, "'%s' must be a table, keeping defaults", plural)
     return
   end
 
@@ -100,7 +100,7 @@ local function apply_boolean_map(resolved, user, label, warnings)
 
   if #unknown > 0 then
     table.sort(unknown)
-    warn(warnings, "unknown %s%s %s ignored", label, #unknown == 1 and "" or "s", table.concat(unknown, ", "))
+    warn(warnings, "unknown %s %s ignored", #unknown == 1 and label or plural, table.concat(unknown, ", "))
   end
 end
 
@@ -156,42 +156,6 @@ local function apply_override(resolved, value, warnings)
   end
 end
 
-local completion_keys = { enabled = true, autotrigger = true }
-
-local function apply_completion(resolved, value, warnings)
-  if value == nil then
-    return
-  end
-
-  if type(value) ~= "table" then
-    warn(warnings, "option 'completion' must be a table, keeping defaults")
-    return
-  end
-
-  local unknown = {}
-  for key in pairs(value) do
-    local name = tostring(key)
-    if not completion_keys[name] then
-      unknown[#unknown + 1] = name
-    end
-  end
-  if #unknown > 0 then
-    table.sort(unknown)
-    warn(warnings, "unknown completion option%s %s ignored", #unknown == 1 and "" or "s", table.concat(unknown, ", "))
-  end
-
-  for _, key in ipairs({ "enabled", "autotrigger" }) do
-    local enabled = value[key]
-    if enabled ~= nil then
-      if type(enabled) ~= "boolean" then
-        warn(warnings, "completion.%s must be a boolean, keeping %s", key, tostring(resolved.completion[key]))
-      else
-        resolved.completion[key] = enabled
-      end
-    end
-  end
-end
-
 ---Resolve user options against the defaults.
 ---
 ---Unknown keys are ignored and reported once through the returned warnings.
@@ -226,7 +190,7 @@ function M.resolve(user)
 
   apply_boolean(resolved, user, "enabled", warnings)
   apply_override(resolved, user.override, warnings)
-  apply_completion(resolved, user.completion, warnings)
+  apply_boolean_map(resolved.completion, user.completion, "completion option", "completion options", warnings)
 
   if user.install ~= nil then
     if type(user.install) ~= "table" then
@@ -259,8 +223,8 @@ function M.resolve(user)
     end
   end
 
-  apply_boolean_map(resolved.languages, user.languages, "language", warnings)
-  apply_boolean_map(resolved.categories, user.categories, "category", warnings)
+  apply_boolean_map(resolved.languages, user.languages, "language", "languages", warnings)
+  apply_boolean_map(resolved.categories, user.categories, "category", "categories", warnings)
 
   if user.log_level ~= nil then
     if type(user.log_level) ~= "string" or not log_levels[user.log_level] then

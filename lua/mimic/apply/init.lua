@@ -50,7 +50,6 @@ local function env_defaults()
       return require(name)
     end,
     deepcopy = vim.deepcopy,
-    deep_equal = vim.deep_equal,
     joinpath = vim.fs.joinpath,
     is_file = function(path)
       return vim.fn.filereadable(path) == 1
@@ -85,8 +84,9 @@ local function env_defaults()
       vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "InsertLeave" }, {
         group = vim.api.nvim_create_augroup("mimic_lint", { clear = true }),
         callback = function(args)
-          local names = State.lint_names(vim.bo[args.buf].filetype)
-          if #names > 0 and package.loaded["lint"] then
+          local edit = State.lint_edit(vim.bo[args.buf].filetype)
+          local names = edit and edit.choices[args.buf]
+          if names and package.loaded["lint"] then
             require("lint").try_lint(names)
           end
         end,
@@ -104,13 +104,6 @@ local function env_defaults()
     end,
     completion_disable = function(client_id, bufnr)
       pcall(vim.lsp.completion.enable, false, client_id, bufnr)
-    end,
-    lazy_plugin = function(name)
-      local ok, config = pcall(require, "lazy.core.config")
-      if not ok or type(config) ~= "table" or type(config.plugins) ~= "table" then
-        return false
-      end
-      return config.plugins[name] ~= nil
     end,
     completion_engine = function()
       return require("mimic.detect.existing").completion()
@@ -139,9 +132,8 @@ end
 ---@param context table Detection context.
 ---@param plan table Resolved plan.
 ---@param env table|nil Injectable Neovim access.
----@param config table|nil Resolved mimic config, used for the completion fill-in.
 ---@return table|nil
-function M.apply(bufnr, context, plan, env, config)
+function M.apply(bufnr, context, plan, env)
   env = resolve(env)
   if type(plan) ~= "table" or not plan.analyzed then
     return nil
@@ -154,7 +146,7 @@ function M.apply(bufnr, context, plan, env, config)
     categories = {},
   }
 
-  result.categories.lsp = Lsp.apply(plan.categories.lsp, context, env, config)
+  result.categories.lsp = Lsp.apply(plan.categories.lsp, context, env)
   result.categories.format = Format.apply(plan.categories.format, context, env)
   result.categories.lint = Lint.apply(plan.categories.lint, context, env)
 
@@ -184,7 +176,7 @@ function M.apply_buffer(bufnr, config, env)
     return nil
   end
 
-  return M.apply(bufnr, context, plan, env, config)
+  return M.apply(bufnr, context, plan, env)
 end
 
 ---Apply to every loaded file-backed buffer.
@@ -224,11 +216,13 @@ function M.reapply(config, env)
   return M.sweep(config, env)
 end
 
----Create the FileType and LspAttach autocmds that apply mimic.
+---Create the autocmds that apply mimic.
 ---
 ---FileType drives per-buffer apply. LspAttach fills in builtin completion
 ---after a client has initialized, because capabilities are only then known
----and the attach always names the buffer.
+---and the attach always names the buffer. BufEnter and BufWritePre keep the
+---nvim-lint entry on the buffer in use; :wall writes buffers without entering
+---them, so the current one is restored afterwards.
 ---
 ---@param env table|nil
 function M.setup_autocmds(env)
@@ -258,6 +252,15 @@ function M.setup_autocmds(env)
         return
       end
       Lsp.enable_completion(args.buf, args.data.client_id, mimic.config, resolve(env))
+    end,
+  })
+  env.create_autocmd({ "BufEnter", "BufWritePre" }, {
+    group = M._autocmd_group,
+    callback = function(args)
+      Lint.sync(args.buf, env)
+      vim.schedule(function()
+        Lint.sync(vim.api.nvim_get_current_buf(), env)
+      end)
     end,
   })
 end

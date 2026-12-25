@@ -79,7 +79,7 @@ rm -rf ~/.config/mimic-demo ~/.local/share/mimic-demo
 ### Installing language tools (`--tools`)
 
 By default the installer only edits plugin specs and clones plugins. Pass
-`--tools` to also install a default set of language tools through Mason, or
+`--tools` to also install missing language tools through Mason, or
 `--tools-only` to skip the plugin step (for example when mimic is already
 installed):
 
@@ -90,12 +90,15 @@ curl -fsSL https://raw.githubusercontent.com/Shishir-Kc/mimic.nvim/main/install.
 
 The optional list picks languages from `python,rust,c,java,js` (`c` covers C
 and C++, `js` covers JavaScript and TypeScript); the default is all of them.
-It installs one language server plus the usual formatter per language, for
-example `basedpyright` and `ruff` for Python or `typescript-language-server`,
-`prettier` and `eslint_d` for JS/TS. rustfmt and clippy come from rustup. Mason
-needs `npm`, `python3`, or a JDK for the matching packages, and the installer
-warns when one is missing. Nothing is downloaded without one of these flags.
-`--demo --tools` installs them into the demo config.
+mimic picks the packages, exactly as `:Mimic install` would outside a project:
+for example `basedpyright` and `ruff` for Python, or
+`typescript-language-server` and `prettier` for JS/TS. Categories your config
+already covers are left alone. Tools Mason cannot provide are listed instead:
+rustfmt and clippy come from rustup, ESLint from your project, and `jdtls` is
+installed only when `nvim-jdtls` is in your plugin spec. Mason needs `npm` or
+`python3` for some packages, and the Java tools need a JDK to run. The installer
+exits with an error when a package fails. Nothing is downloaded without one of
+these flags. `--demo --tools` installs them into the demo config.
 
 ### Manual
 
@@ -321,13 +324,17 @@ Each category is treated differently:
   starting a second client. Before starting, mimic checks that a table-shaped
   `cmd` points at a runnable executable.
 - `format`: when the filetype has no `conform.formatters_by_ft` entry, mimic
-  writes the selected formatter list. When the resolved owner is an LSP
-  formatter, it writes `{ lsp_format = "fallback" }` instead. With override, it
-  replaces the existing entry and records the previous value.
+  writes one that answers per buffer with the selected formatter list, so two
+  open projects can use different formatters for the same filetype. When the
+  resolved owner is an LSP formatter, it answers `{ lsp_format = "fallback" }`
+  instead. With override, it replaces the existing entry and records the
+  previous value.
 - `lint`: when the filetype has no `nvim-lint.linters_by_ft` entry, mimic writes
   the selected linter. If no `nvim-lint` trigger autocmd group exists, mimic
   creates one for `BufReadPost`, `BufWritePost`, and `InsertLeave`. With
   override, it replaces the existing entry and records the previous value.
+  nvim-lint accepts only a plain list per filetype, so mimic points the entry at
+  the buffer you enter or write; two open projects keep their own linters.
   When the linter's binding asks for it, mimic also patches the loaded linter
   definition: clippy sets `ignore_exitcode`, because `cargo clippy` exits 101
   on every save while the crate fails to build, which nvim-lint would otherwise
@@ -612,6 +619,13 @@ NVIM_APPNAME=mimic-test nvim --headless \
   -l tests/install_spec.lua
 ```
 
+Shell installer spec. It runs `install.sh` in a temporary home with fake `git`,
+lazy.nvim and Mason, so it touches no real config and downloads nothing:
+
+```sh
+sh tests/install_sh_spec.sh
+```
+
 Installer integration check against the real Mason registry. It is read only
 and skips when Mason has no cached registry:
 
@@ -640,6 +654,15 @@ real servers and touches no real plugin state:
 NVIM_APPNAME=mimic-test nvim --headless \
   -u tests/minimal_init.lua \
   -l tests/apply_spec.lua
+```
+
+Live client spec. It drives a real LSP client against an in-process server
+through reload and toggle:
+
+```sh
+NVIM_APPNAME=mimic-test nvim --headless \
+  -u tests/minimal_init.lua \
+  -l tests/live_spec.lua
 ```
 
 Applier integration check against the real conform and nvim-lint tables. It
@@ -684,8 +707,8 @@ installer, because the main config already covers many languages.
   one is installed or loaded, and otherwise enables Neovim's builtin LSP
   completion for the servers it starts, when they attach to a buffer. See
   Completion.
-- No background installation. Only an explicit `:Mimic install` can download,
-  and only after the configured confirmation rule.
+- No background installation. Only an explicit `:Mimic install`, after the
+  configured confirmation rule, or `install.sh --tools` can download.
 - No plugin installation. The installer only proposes Mason packages and
   reports other tools as manual hints.
 - No non-Mason package managers. Clippy, rustfmt, and clang-tidy need rustup or
