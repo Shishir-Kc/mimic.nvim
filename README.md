@@ -321,13 +321,17 @@ Each category is treated differently:
   starting a second client. Before starting, mimic checks that a table-shaped
   `cmd` points at a runnable executable.
 - `format`: when the filetype has no `conform.formatters_by_ft` entry, mimic
-  writes the selected formatter list. When the resolved owner is an LSP
-  formatter, it writes `{ lsp_format = "fallback" }` instead. With override, it
-  replaces the existing entry and records the previous value.
+  writes one that answers per buffer with the selected formatter list, so two
+  open projects can use different formatters for the same filetype. When the
+  resolved owner is an LSP formatter, it answers `{ lsp_format = "fallback" }`
+  instead. With override, it replaces the existing entry and records the
+  previous value.
 - `lint`: when the filetype has no `nvim-lint.linters_by_ft` entry, mimic writes
   the selected linter. If no `nvim-lint` trigger autocmd group exists, mimic
   creates one for `BufReadPost`, `BufWritePost`, and `InsertLeave`. With
   override, it replaces the existing entry and records the previous value.
+  nvim-lint accepts only a plain list per filetype, so mimic points the entry at
+  the buffer you enter or write; two open projects keep their own linters.
   When the linter's binding asks for it, mimic also patches the loaded linter
   definition: clippy sets `ignore_exitcode`, because `cargo clippy` exits 101
   on every save while the crate fails to build, which nvim-lint would otherwise
