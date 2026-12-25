@@ -121,8 +121,12 @@ function M.patch_definition(binding, env)
     return { name = name, field = "ignore_exitcode", status = "skipped", reason = "definition not found" }
   end
 
-  local previous = definition.ignore_exitcode
-  if previous ~= nil then
+  for _, edit in ipairs(State.def_edits()) do
+    if edit.name == name and edit.field == "ignore_exitcode" then
+      return { name = name, field = "ignore_exitcode", status = "applied" }
+    end
+  end
+  if definition.ignore_exitcode ~= nil then
     return { name = name, field = "ignore_exitcode", status = "kept", reason = "user config" }
   end
 

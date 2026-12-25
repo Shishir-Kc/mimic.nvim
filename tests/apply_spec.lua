@@ -532,6 +532,13 @@ eq(State.lint_edits()[1].patched.status, "applied", "the lint ledger carries the
 eq(papplied.patched.status, "applied", "the applied result reports the patch")
 eq(Lint.ensure_trigger(penv), true, "the trigger is created after the definition patch")
 
+eq(
+  Lint.patch_definition({ linter = "clippy", ignore_exitcode = true }, penv).status,
+  "applied",
+  "mimic's own patch is not mistaken for user config"
+)
+eq(#State.def_edits(), 1, "a repeated patch is recorded once")
+
 Apply.revert(penv)
 eq(plint.linters_by_ft.rust, nil, "revert removes the written linter entry")
 eq(plint.linters.clippy.ignore_exitcode, nil, "revert restores the definition field")
