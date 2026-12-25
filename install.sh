@@ -360,12 +360,7 @@ end)
 EOF
 
   msg "Syncing lazy.nvim (cloning mimic.nvim and missing dependencies)..."
-  SYNC_OUT=sync-output
-  if command -v timeout >/dev/null 2>&1; then
-    SYNC_OUT=$(timeout 600 nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$TMP/sync.lua" 2>&1) || true
-  else
-    SYNC_OUT=$(nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$TMP/sync.lua" 2>&1) || true
-  fi
+  SYNC_OUT=$(nvim --headless -u "$NVIM_CONFIG/init.lua" -l "$TMP/sync.lua" 2>&1) || true
 
   printf '%s\n' "$SYNC_OUT" | grep 'lazy-sync-error' | while IFS= read -r line; do
     warn "$line"
