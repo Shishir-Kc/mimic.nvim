@@ -619,6 +619,13 @@ NVIM_APPNAME=mimic-test nvim --headless \
   -l tests/install_spec.lua
 ```
 
+Shell installer spec. It runs `install.sh` in a temporary home with fake `git`,
+lazy.nvim and Mason, so it touches no real config and downloads nothing:
+
+```sh
+sh tests/install_sh_spec.sh
+```
+
 Installer integration check against the real Mason registry. It is read only
 and skips when Mason has no cached registry:
 
