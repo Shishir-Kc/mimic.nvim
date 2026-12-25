@@ -295,7 +295,7 @@ EOF
 
 install() {
   if [ ! -f "$NVIM_CONFIG/init.lua" ]; then
-    die "$NVIM_CONFIG/init.lua not found; is this the right Neovim config? (NVIM_APPNAME=$NVIM_APPNAME)"
+    die "$NVIM_CONFIG/init.lua not found; is this the right Neovim config? (NVIM_APPNAME=${NVIM_APPNAME:-nvim})"
   fi
 
   # Is this a lazy.nvim config? The lockfile is the strongest signal.
