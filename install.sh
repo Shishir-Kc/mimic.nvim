@@ -89,8 +89,8 @@ command -v nvim >/dev/null 2>&1 || die "neovim (nvim) is required (install Neovi
 # Scratch dir for the one-off lua scripts nvim runs. Cleaned on exit.
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/mimic-install.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
-trap 'rm -rf "$TMP"' INT
-trap 'rm -rf "$TMP"' TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # --- Ask Neovim for the real stdpaths and its version. Uses -l (no user init)
 # --- so the query is fast and deterministic; stdpath honors NVIM_APPNAME itself.
