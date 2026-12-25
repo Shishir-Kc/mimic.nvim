@@ -189,7 +189,7 @@ end
 ---@param env table Injectable Neovim access.
 ---@param config table|nil Resolved config.
 ---@return table|nil
-function M.apply(entry, context, env, config)
+function M.apply(entry, context, env)
   if not entry or entry.action ~= "select" then
     return nil
   end

@@ -219,8 +219,7 @@ local capplied = Lsp.apply(
     get_client_by_id = function(id)
       return { id = id, name = "rust_analyzer", server_capabilities = {} }
     end,
-  }),
-  { completion = { enabled = true, autotrigger = true } }
+  })
 )
 eq(capplied.status, "applied", "lsp applies while the client is initializing")
 eq(capplied.completion, nil, "apply does not touch completion before capabilities are known")
@@ -271,7 +270,7 @@ eq(#State.completion_edits(), 0, "revert clears the completion ledger")
 
 State.reset()
 local manual_calls = 0
-Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env(), {})
+Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env())
 local manual = Lsp.enable_completion(
   1,
   7,
@@ -288,7 +287,7 @@ eq(manual.autotrigger, false, "autotrigger can be disabled")
 eq(manual_calls, 1, "completion is still enabled without autotrigger")
 
 State.reset()
-Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env(), {})
+Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env())
 local eapplied = Lsp.enable_completion(
   1,
   7,
@@ -306,7 +305,7 @@ eq(#State.completion_edits(), 0, "no completion edit is recorded for the engine 
 eq(State.skipped()[1].owner, "rust_analyzer", "the skip records the registry owner")
 
 State.reset()
-Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env(), {})
+Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env())
 local iapplied = Lsp.enable_completion(
   1,
   7,
@@ -345,14 +344,14 @@ eq(foreign_calls, 0, "nothing is enabled for a foreign client")
 eq(#State.completion_edits(), 0, "no ledger entry for a foreign client")
 
 State.reset()
-Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env(), {})
+Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env())
 local dcpplied = Lsp.enable_completion(1, 7, { completion = { enabled = false } }, lsp_env())
 eq(dcpplied.status, "skipped", "completion can be disabled")
 eq(dcpplied.reason, "completion disabled", "the disabled reason")
 eq(#State.completion_edits(), 0, "a disabled completion writes nothing")
 
 State.reset()
-Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env(), {})
+Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env())
 local no_capability = Lsp.enable_completion(
   1,
   7,
@@ -368,7 +367,7 @@ eq(no_capability.reason, "server provides no completion", "the capability skip r
 eq(#State.completion_edits(), 0, "no completion edit is recorded without the capability")
 
 State.reset()
-Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env(), {})
+Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env())
 local unavailable = Lsp.enable_completion(
   1,
   7,

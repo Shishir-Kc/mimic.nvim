@@ -105,13 +105,6 @@ local function env_defaults()
     completion_disable = function(client_id, bufnr)
       pcall(vim.lsp.completion.enable, false, client_id, bufnr)
     end,
-    lazy_plugin = function(name)
-      local ok, config = pcall(require, "lazy.core.config")
-      if not ok or type(config) ~= "table" or type(config.plugins) ~= "table" then
-        return false
-      end
-      return config.plugins[name] ~= nil
-    end,
     completion_engine = function()
       return require("mimic.detect.existing").completion()
     end,
@@ -139,9 +132,8 @@ end
 ---@param context table Detection context.
 ---@param plan table Resolved plan.
 ---@param env table|nil Injectable Neovim access.
----@param config table|nil Resolved mimic config, used for the completion fill-in.
 ---@return table|nil
-function M.apply(bufnr, context, plan, env, config)
+function M.apply(bufnr, context, plan, env)
   env = resolve(env)
   if type(plan) ~= "table" or not plan.analyzed then
     return nil
@@ -154,7 +146,7 @@ function M.apply(bufnr, context, plan, env, config)
     categories = {},
   }
 
-  result.categories.lsp = Lsp.apply(plan.categories.lsp, context, env, config)
+  result.categories.lsp = Lsp.apply(plan.categories.lsp, context, env)
   result.categories.format = Format.apply(plan.categories.format, context, env)
   result.categories.lint = Lint.apply(plan.categories.lint, context, env)
 
@@ -184,7 +176,7 @@ function M.apply_buffer(bufnr, config, env)
     return nil
   end
 
-  return M.apply(bufnr, context, plan, env, config)
+  return M.apply(bufnr, context, plan, env)
 end
 
 ---Apply to every loaded file-backed buffer.
