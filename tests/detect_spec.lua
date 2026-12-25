@@ -189,6 +189,19 @@ local own_format = Existing.format(1, "python", own_env)
 eq(own_format.configured.ruff_fix, nil, "mimic formatter entry is ignored")
 eq(own_format.configured.ruff_format, nil, "all mimic formatter entries are ignored")
 
+local function_env = vim.tbl_extend("force", existing_env, {
+  conform = function()
+    return {
+      formatters_by_ft = {
+        python = function()
+          return { "black" }
+        end,
+      },
+    }
+  end,
+})
+eq(Existing.format(1, "python", function_env).configured.black, true, "a function entry is detected")
+
 local own_lint = Existing.lint(1, "python", own_env)
 eq(own_lint.configured.ruff, nil, "mimic linter entry is ignored")
 

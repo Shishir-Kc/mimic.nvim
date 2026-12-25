@@ -432,6 +432,14 @@ eq(conform2.formatters_by_ft.python[1], "black", "existing entry is untouched")
 eq(#State.format_edits(), 0, "skipped format is not recorded")
 
 State.reset()
+local user_function = function()
+  return { "black" }
+end
+local fenv_user, conform_user = format_env({ python = user_function })
+Format.apply(entry("ruff", "select", "external", "format"), context("python"), fenv_user)
+eq(conform_user.formatters_by_ft.python, user_function, "a user function is not overwritten")
+
+State.reset()
 local fenv3, conform3 = format_env({})
 local lsp_format = Format.apply(entry("clangd", "select", "lsp", "format"), context("c"), fenv3)
 eq(lsp_format.status, "applied", "lsp formatter is applied")

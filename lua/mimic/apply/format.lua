@@ -24,7 +24,7 @@ local function load_conform(env)
 end
 
 local function unset(value)
-  return type(value) ~= "table" or next(value) == nil
+  return value == nil or (type(value) == "table" and next(value) == nil)
 end
 
 ---Apply the format category of a plan.

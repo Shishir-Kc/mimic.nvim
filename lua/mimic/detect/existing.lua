@@ -107,15 +107,19 @@ local function mark(sources, name, tag)
   end
 end
 
----Collect formatter or linter names for a filetype from a conform or
----nvim-lint style map, including the "*" fallback.
-local function names_for_map(map, filetype)
+---Collect formatter names for a filetype from a conform style map, including
+---the "*" fallback. conform also accepts a function of the buffer number.
+local function names_for_map(map, filetype, source)
   local names = {}
   if type(map) ~= "table" then
     return names
   end
 
   local function append(value)
+    if type(value) == "function" and type(source) == "number" then
+      local ok, result = pcall(value, source)
+      value = ok and result or nil
+    end
     if type(value) == "table" then
       for _, name in ipairs(value) do
         if type(name) == "string" then
@@ -341,7 +345,7 @@ function M.format(source, language, env)
     if mimic_owns(env, "format", map, filetype) then
       map = without_filetype(map, filetype)
     end
-    for _, name in ipairs(names_for_map(map, filetype)) do
+    for _, name in ipairs(names_for_map(map, filetype, source)) do
       result.configured[name] = true
       mark(result.sources, name, "runtime")
     end
@@ -357,7 +361,7 @@ function M.format(source, language, env)
 
   local lazy = env.lazyvim_opts("conform.nvim")
   if type(lazy) == "table" and type(lazy.formatters_by_ft) == "table" then
-    for _, name in ipairs(names_for_map(lazy.formatters_by_ft, filetype)) do
+    for _, name in ipairs(names_for_map(lazy.formatters_by_ft, filetype, source)) do
       result.configured[name] = true
       mark(result.sources, name, "lazyvim")
     end
