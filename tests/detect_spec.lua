@@ -176,10 +176,10 @@ local own_env = vim.tbl_extend("force", existing_env, {
   mimic_state = function()
     return {
       format_edits = function()
-        return { { ft = "python", value = { "ruff_fix", "ruff_format" } } }
+        return { { ft = "python", value = { "ruff_fix", "ruff_format" }, previous = { "black" } } }
       end,
       lint_edits = function()
-        return { { ft = "python", names = { "ruff" }, value = { "ruff" } } }
+        return { { ft = "python", value = { "ruff" }, previous = { "flake8" } } }
       end,
     }
   end,
@@ -188,6 +188,8 @@ local own_env = vim.tbl_extend("force", existing_env, {
 local own_format = Existing.format(1, "python", own_env)
 eq(own_format.configured.ruff_fix, nil, "mimic formatter entry is ignored")
 eq(own_format.configured.ruff_format, nil, "all mimic formatter entries are ignored")
+
+eq(own_format.configured.black, true, "the entry mimic replaced is still reported")
 
 local function_env = vim.tbl_extend("force", existing_env, {
   conform = function()
@@ -203,6 +205,7 @@ local function_env = vim.tbl_extend("force", existing_env, {
 eq(Existing.format(1, "python", function_env).configured.black, true, "a function entry is detected")
 
 local own_lint = Existing.lint(1, "python", own_env)
+eq(own_lint.configured.flake8, true, "the linter mimic replaced is still reported")
 eq(own_lint.configured.ruff, nil, "mimic linter entry is ignored")
 
 local replaced_env = vim.tbl_extend("force", own_env, {

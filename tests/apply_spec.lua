@@ -19,6 +19,15 @@ local Apply = require("mimic.apply")
 local State = require("mimic.apply.state")
 local Existing = require("mimic.detect.existing")
 
+-- conform entries mimic writes are functions of the buffer number.
+local function written(conform, filetype, bufnr)
+  local value = conform.formatters_by_ft[filetype]
+  if type(value) == "function" then
+    return value(bufnr or 1)
+  end
+  return value
+end
+
 local function context(language, opts)
   opts = opts or {}
   return {
@@ -419,31 +428,23 @@ State.reset()
 local fenv, conform = format_env({})
 local fapplied = Format.apply(entry("ruff", "select", "external", "format"), context("python"), fenv)
 eq(fapplied.status, "applied", "external formatter is applied")
-eq(conform.formatters_by_ft.python[1], "ruff_fix", "ruff_fix is written")
-eq(conform.formatters_by_ft.python[2], "ruff_format", "ruff_format is written")
+eq(written(conform, "python")[1], "ruff_fix", "ruff_fix is written")
+eq(written(conform, "python")[2], "ruff_format", "ruff_format is written")
 eq(#State.format_edits(), 1, "format edit is recorded")
-eq(State.format_edits()[1].value[1], "ruff_fix", "format edit records the written value")
+eq(State.format_edits()[1].choices[1][1], "ruff_fix", "format edit records the choice for the buffer")
 
 State.reset()
 local fenv2, conform2 = format_env({ python = { "black" } })
 local kept = Format.apply(entry("ruff", "select", "external", "format"), context("python"), fenv2)
 eq(kept.status, "skipped", "existing formatters are kept")
-eq(conform2.formatters_by_ft.python[1], "black", "existing entry is untouched")
+eq(written(conform2, "python")[1], "black", "existing entry is untouched")
 eq(#State.format_edits(), 0, "skipped format is not recorded")
-
-State.reset()
-local user_function = function()
-  return { "black" }
-end
-local fenv_user, conform_user = format_env({ python = user_function })
-Format.apply(entry("ruff", "select", "external", "format"), context("python"), fenv_user)
-eq(conform_user.formatters_by_ft.python, user_function, "a user function is not overwritten")
 
 State.reset()
 local fenv3, conform3 = format_env({})
 local lsp_format = Format.apply(entry("clangd", "select", "lsp", "format"), context("c"), fenv3)
 eq(lsp_format.status, "applied", "lsp formatter is applied")
-eq(conform3.formatters_by_ft.c.lsp_format, "fallback", "lsp fallback is written")
+eq(written(conform3, "c").lsp_format, "fallback", "lsp fallback is written")
 
 State.reset()
 local missing = Format.apply(entry("ruff", "select", "external", "format"), context("python"), {
@@ -501,7 +502,7 @@ eq(lapplied.status, "applied", "linter is applied")
 eq(lint.linters_by_ft.python[1], "ruff", "ruff is written")
 eq(#State.lint_edits(), 1, "lint edit is recorded")
 eq(State.lint_edits()[1].value[1], "ruff", "lint edit records the written value")
-eq(State.lint_names("python")[1], "ruff", "lint names are tracked per filetype")
+eq(State.lint_edit("python").choices[1][1], "ruff", "the linter choice is tracked per buffer")
 
 State.reset()
 local lenv2, lint2 = lint_env({ python = { "flake8" } })
@@ -620,7 +621,7 @@ local oformat = override_entry("format", "ruff", {
 })
 local oapplied = Format.apply(oformat, context("python"), oenv)
 eq(oapplied.status, "applied", "override writes over the existing formatter")
-eq(oconform.formatters_by_ft.python[1], "ruff_fix", "override writes the new formatter")
+eq(written(oconform, "python")[1], "ruff_fix", "override writes the new formatter")
 eq(#State.format_edits(), 1, "one override edit is recorded")
 eq(State.format_edits()[1].previous[1], "black", "override records the previous value")
 eq(State.format_edits()[1].replaced.label, "Black", "override records the replaced label")
@@ -631,7 +632,7 @@ eq(#State.format_edits(), 1, "the ledger keeps one edit per filetype")
 eq(State.format_edits()[1].previous[1], "black", "the original previous value survives a skipped override")
 
 Apply.revert(oenv)
-eq(oconform.formatters_by_ft.python[1], "black", "revert restores the previous formatter")
+eq(written(oconform, "python")[1], "black", "revert restores the previous formatter")
 eq(#State.format_edits(), 0, "revert clears the format ledger")
 
 State.reset()
@@ -643,7 +644,7 @@ eq(mchanged.status, "applied", "a changed value is overridden again")
 eq(#State.format_edits(), 1, "the ledger stays at one edit per filetype")
 eq(State.format_edits()[1].previous[1], "yapf", "the newest previous value is recorded")
 Apply.revert(menv)
-eq(mconform.formatters_by_ft.python[1], "yapf", "revert restores the newest previous value")
+eq(written(mconform, "python")[1], "yapf", "revert restores the newest previous value")
 
 State.reset()
 local loenv, lolint = lint_env({ python = { "flake8" } })
@@ -659,11 +660,78 @@ eq(lolint.linters_by_ft.python[1], "ruff", "lint override writes the new linter"
 eq(#State.lint_edits(), 1, "one lint override edit is recorded")
 eq(State.lint_edits()[1].previous[1], "flake8", "lint override records the previous value")
 eq(State.lint_edits()[1].replaced.label, "Flake8", "lint override records the replaced label")
-eq(State.lint_names("python")[1], "ruff", "lint override updates the trigger names")
+eq(State.lint_edit("python").choices[1][1], "ruff", "lint override updates the trigger names")
 
 local lsecond = Lint.apply(olint, context("python"), loenv)
 eq(lsecond.status, "skipped", "an unchanged lint override is skipped")
 eq(#State.lint_edits(), 1, "the lint ledger keeps one edit per filetype")
+
+--------------------------------------------------------------- two projects, one filetype
+
+local function in_buffer(bufnr)
+  return vim.tbl_extend("force", context("typescript"), { bufnr = bufnr })
+end
+
+local function buffer(filetype)
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.bo[bufnr].filetype = filetype
+  return bufnr
+end
+local ts_one, ts_two, ts_three = buffer("typescript"), buffer("typescript"), buffer("typescript")
+local markdown = buffer("markdown")
+
+State.reset()
+local tenv, tconform = format_env({ _ = { "trim_whitespace" } })
+Format.apply(entry("prettier", "select", "external", "format"), in_buffer(ts_one), tenv)
+local tsecond = Format.apply(entry("biome", "select", "external", "format"), in_buffer(ts_two), tenv)
+eq(tsecond.status, "applied", "a second project applies its own formatter")
+eq(written(tconform, "typescript", ts_one)[1], "prettier", "the first project keeps its formatter")
+eq(written(tconform, "typescript", ts_two)[1], "biome-check", "the second project gets its formatter")
+eq(written(tconform, "typescript", ts_three)[1], "trim_whitespace", "a buffer without a choice gets conform's fallback")
+eq(#State.format_edits(), 1, "both projects share one ledger edit")
+eq(written(tconform, "typescript", markdown)[1] ~= "trim_whitespace", true, "an injected code block uses mimic's formatter")
+Format.apply({ category = "format", action = "none" }, in_buffer(ts_two), tenv)
+eq(written(tconform, "typescript", ts_two)[1], "trim_whitespace", "a choice that no longer applies is dropped")
+Apply.revert(tenv)
+eq(tconform.formatters_by_ft.typescript, nil, "revert removes the shared entry")
+
+State.reset()
+local tuser = function()
+  return { "black" }
+end
+local tuenv, tuconform = format_env({ python = tuser })
+eq(
+  Format.apply(entry("ruff", "select", "external", "format"), context("python"), tuenv).status,
+  "skipped",
+  "a user function counts as configured"
+)
+eq(tuconform.formatters_by_ft.python, tuser, "a user function is not overwritten")
+Format.apply(override_entry("format", "ruff", { owner = "black", label = "Black" }), context("python"), tuenv)
+eq(written(tuconform, "python", 1)[1], "ruff_fix", "override applies to the planned buffer")
+eq(written(tuconform, "python", buffer("python"))[1], "black", "other buffers still use the user function")
+
+State.reset()
+local tlenv, tlint = lint_env({ python = { "flake8" } })
+local tother = vim.api.nvim_create_buf(true, false)
+vim.bo[1].filetype = "python"
+vim.bo[tother].filetype = "python"
+Lint.apply(override_entry("lint", "ruff", { owner = "flake8", label = "Flake8" }), context("python"), tlenv)
+eq(tlint.linters_by_ft.python[1], "ruff", "the current buffer gets its linter")
+Lint.sync(tother, tlenv)
+eq(tlint.linters_by_ft.python[1], "flake8", "a buffer without a choice gets the previous linter")
+Lint.apply(
+  override_entry("lint", "mypy", { owner = "flake8", label = "Flake8" }),
+  vim.tbl_extend("force", context("python"), { bufnr = tother }),
+  tlenv
+)
+eq(tlint.linters_by_ft.python[1], "ruff", "applying to a hidden buffer leaves the current one alone")
+Lint.sync(tother, tlenv)
+eq(tlint.linters_by_ft.python[1], "mypy", "entering the other buffer switches the linter")
+tlint.linters_by_ft.python = { "pylint" }
+Lint.sync(1, tlenv)
+eq(tlint.linters_by_ft.python[1], "pylint", "an entry the user replaced is left alone")
+vim.bo[1].filetype = ""
+vim.api.nvim_buf_delete(tother, { force = true })
 
 --------------------------------------------------------------- deferral without nvim-lint
 
@@ -732,13 +800,13 @@ local reapply_env = {
 }
 
 Format.apply(entry("black", "select", "external", "format"), context("python"), reapply_env)
-eq(reapply_conform.formatters_by_ft.python[1], "black", "the initial formatter is applied")
+eq(written(reapply_conform, "python")[1], "black", "the initial formatter is applied")
 eq(State.format_edits()[1].previous, nil, "the initial edit records no previous formatter")
 
 local reapplied = Apply.reapply({}, reapply_env)
 eq(#reapplied, 1, "reapply sweeps one loaded buffer")
-eq(reapply_conform.formatters_by_ft.python[1], "ruff_fix", "reapply switches to the newly available formatter")
-eq(reapply_conform.formatters_by_ft.python[2], "ruff_format", "reapply writes the full formatter list")
+eq(written(reapply_conform, "python")[1], "ruff_fix", "reapply switches to the newly available formatter")
+eq(written(reapply_conform, "python")[2], "ruff_format", "reapply writes the full formatter list")
 eq(State.format_edits()[1].previous, nil, "reapply records the restored value as the previous formatter")
 
 reapply_env.is_enabled = function()

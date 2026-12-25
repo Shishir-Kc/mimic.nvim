@@ -38,75 +38,62 @@ function M.clients()
   return state.clients
 end
 
----@param entry { ft: string, previous: table|nil, value: table, replaced: table|nil }
-function M.upsert_format_edit(entry)
-  for index, edit in ipairs(state.format_edits) do
-    if edit.ft == entry.ft then
-      state.format_edits[index] = entry
-      return
+---A formatter or linter entry mimic wrote for a filetype.
+---
+---conform and nvim-lint keep one entry per filetype, but projects differ, so
+---the choice is stored per buffer. A buffer without a choice gets `previous`.
+---@class mimic.FiletypeEdit
+---@field ft string
+---@field previous any Value to restore on revert.
+---@field value any Value mimic wrote, to notice when someone else replaced it.
+---@field choices table<integer, table> Selected value per buffer.
+---@field replaced table|nil
+---@field patched table|nil
+
+local function find_edit(edits, filetype)
+  for index, edit in ipairs(edits) do
+    if edit.ft == filetype then
+      return edit, index
     end
   end
-  state.format_edits[#state.format_edits + 1] = entry
+  return nil, #edits + 1
 end
 
----@return { ft: string, previous: table|nil, value: table, replaced: table|nil }[]
+local function upsert_edit(edits, entry)
+  local _, index = find_edit(edits, entry.ft)
+  edits[index] = entry
+end
+
+---@param entry mimic.FiletypeEdit
+function M.upsert_format_edit(entry)
+  upsert_edit(state.format_edits, entry)
+end
+
+---@return mimic.FiletypeEdit[]
 function M.format_edits()
   return state.format_edits
 end
 
----Return the formatter value mimic wrote for a filetype.
----
 ---@param filetype string
----@return table|nil
-function M.format_value(filetype)
-  for _, edit in ipairs(state.format_edits) do
-    if edit.ft == filetype then
-      return edit.value
-    end
-  end
-  return nil
+---@return mimic.FiletypeEdit|nil
+function M.format_edit(filetype)
+  return (find_edit(state.format_edits, filetype))
 end
 
----@param entry { ft: string, previous: table|nil, names: string[], value: table, replaced: table|nil }
+---@param entry mimic.FiletypeEdit
 function M.upsert_lint_edit(entry)
-  for index, edit in ipairs(state.lint_edits) do
-    if edit.ft == entry.ft then
-      state.lint_edits[index] = entry
-      return
-    end
-  end
-  state.lint_edits[#state.lint_edits + 1] = entry
+  upsert_edit(state.lint_edits, entry)
 end
 
----@return { ft: string, previous: table|nil, names: string[], value: table, replaced: table|nil }[]
+---@return mimic.FiletypeEdit[]
 function M.lint_edits()
   return state.lint_edits
 end
 
----Return the linter value mimic wrote for a filetype.
----
 ---@param filetype string
----@return table|nil
-function M.lint_value(filetype)
-  for _, edit in ipairs(state.lint_edits) do
-    if edit.ft == filetype then
-      return edit.value
-    end
-  end
-  return nil
-end
-
----Return the linter names mimic owns for a filetype.
----
----@param filetype string
----@return string[]
-function M.lint_names(filetype)
-  for _, edit in ipairs(state.lint_edits) do
-    if edit.ft == filetype then
-      return edit.names
-    end
-  end
-  return {}
+---@return mimic.FiletypeEdit|nil
+function M.lint_edit(filetype)
+  return (find_edit(state.lint_edits, filetype))
 end
 
 ---Record a linter-definition field mimic set.
