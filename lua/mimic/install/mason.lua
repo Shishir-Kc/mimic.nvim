@@ -130,7 +130,8 @@ end
 
 ---Install one Mason package.
 ---
----The callback receives the same result as Package:install. A package that is
+---The callback receives the same result as Package:install, on the main loop:
+---Mason itself calls back in a fast event context. A package that is
 ---already installing or uninstalling is reported as a failure instead of
 ---letting Mason's assertion escape.
 ---
@@ -159,7 +160,7 @@ function M.install(name, callback)
     return false, "already uninstalling"
   end
 
-  local installed, install_err = pcall(package.install, package, {}, callback)
+  local installed, install_err = pcall(package.install, package, {}, vim.schedule_wrap(callback))
   if not installed then
     return false, tostring(install_err)
   end

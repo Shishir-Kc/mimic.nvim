@@ -412,6 +412,29 @@ eq(Install.start(config(), busy_env), false, "a second install is refused while 
 eq(has_message(busy_env, "already running"), true, "the active install is reported")
 Install.reset()
 
+-- Mason finishes installs in a fast event context, where most of the Neovim API
+-- is off limits. The adapter must hand the result over on the main loop.
+package.loaded["mason-registry"] = {
+  get_package = function()
+    return {
+      install = function(_, _, callback)
+        vim.uv.new_timer():start(0, 0, function()
+          callback(true)
+        end)
+      end,
+    }
+  end,
+}
+local in_fast_event
+require("mimic.install.mason").install("ruff", function()
+  in_fast_event = vim.in_fast_event()
+end)
+vim.wait(1000, function()
+  return in_fast_event ~= nil
+end)
+eq(in_fast_event, false, "install results arrive outside the fast event context")
+package.loaded["mason-registry"] = nil
+
 -- Status uses the pure proposal and must not initialize Mason.
 local old_path = vim.env.PATH
 vim.env.PATH = "/nonexistent"
