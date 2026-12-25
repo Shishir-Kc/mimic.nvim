@@ -79,7 +79,7 @@ rm -rf ~/.config/mimic-demo ~/.local/share/mimic-demo
 ### Installing language tools (`--tools`)
 
 By default the installer only edits plugin specs and clones plugins. Pass
-`--tools` to also install a default set of language tools through Mason, or
+`--tools` to also install missing language tools through Mason, or
 `--tools-only` to skip the plugin step (for example when mimic is already
 installed):
 
@@ -90,12 +90,15 @@ curl -fsSL https://raw.githubusercontent.com/Shishir-Kc/mimic.nvim/main/install.
 
 The optional list picks languages from `python,rust,c,java,js` (`c` covers C
 and C++, `js` covers JavaScript and TypeScript); the default is all of them.
-It installs one language server plus the usual formatter per language, for
-example `basedpyright` and `ruff` for Python or `typescript-language-server`,
-`prettier` and `eslint_d` for JS/TS. rustfmt and clippy come from rustup. Mason
-needs `npm`, `python3`, or a JDK for the matching packages, and the installer
-warns when one is missing. Nothing is downloaded without one of these flags.
-`--demo --tools` installs them into the demo config.
+mimic picks the packages, exactly as `:Mimic install` would outside a project:
+for example `basedpyright` and `ruff` for Python, or
+`typescript-language-server` and `prettier` for JS/TS. Categories your config
+already covers are left alone. Tools Mason cannot provide are listed instead:
+rustfmt and clippy come from rustup, ESLint from your project, and `jdtls` is
+installed only when `nvim-jdtls` is in your plugin spec. Mason needs `npm` or
+`python3` for some packages, and the Java tools need a JDK to run. The installer
+exits with an error when a package fails. Nothing is downloaded without one of
+these flags. `--demo --tools` installs them into the demo config.
 
 ### Manual
 
@@ -697,8 +700,8 @@ installer, because the main config already covers many languages.
   one is installed or loaded, and otherwise enables Neovim's builtin LSP
   completion for the servers it starts, when they attach to a buffer. See
   Completion.
-- No background installation. Only an explicit `:Mimic install` can download,
-  and only after the configured confirmation rule.
+- No background installation. Only an explicit `:Mimic install`, after the
+  configured confirmation rule, or `install.sh --tools` can download.
 - No plugin installation. The installer only proposes Mason packages and
   reports other tools as manual hints.
 - No non-Mason package managers. Clippy, rustfmt, and clang-tidy need rustup or
