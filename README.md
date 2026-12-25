@@ -642,6 +642,15 @@ NVIM_APPNAME=mimic-test nvim --headless \
   -l tests/apply_spec.lua
 ```
 
+Live client spec. It drives a real LSP client against an in-process server
+through reload and toggle:
+
+```sh
+NVIM_APPNAME=mimic-test nvim --headless \
+  -u tests/minimal_init.lua \
+  -l tests/live_spec.lua
+```
+
 Applier integration check against the real conform and nvim-lint tables. It
 fills and reverts the tables and starts no LSP client:
 

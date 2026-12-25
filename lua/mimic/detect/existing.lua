@@ -42,7 +42,10 @@ local defaults = {
     if type(source) ~= "number" then
       return {}
     end
-    return vim.lsp.get_clients({ bufnr = source })
+    -- A stopping client is still listed until its server answers the shutdown.
+    return vim.tbl_filter(function(client)
+      return not client:is_stopped()
+    end, vim.lsp.get_clients({ bufnr = source }))
   end,
   lsp_is_enabled = function(name)
     if type(vim.lsp.is_enabled) ~= "function" then
