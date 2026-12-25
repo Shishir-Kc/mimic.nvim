@@ -154,9 +154,19 @@ function M.completion_edits()
   return state.completion_edits
 end
 
+-- Apply and attach run once per buffer, so the same decision recurs.
+local function add_unique(list, entry)
+  for _, item in ipairs(list) do
+    if item.category == entry.category and item.owner == entry.owner and item.reason == entry.reason then
+      return
+    end
+  end
+  list[#list + 1] = entry
+end
+
 ---@param entry { category: string, owner: string, reason: string }
 function M.add_deferred(entry)
-  state.deferred[#state.deferred + 1] = entry
+  add_unique(state.deferred, entry)
 end
 
 ---@return { category: string, owner: string, reason: string }[]
@@ -166,7 +176,7 @@ end
 
 ---@param entry { category: string, owner: string, reason: string }
 function M.add_skipped(entry)
-  state.skipped[#state.skipped + 1] = entry
+  add_unique(state.skipped, entry)
 end
 
 ---@return { category: string, owner: string, reason: string }[]

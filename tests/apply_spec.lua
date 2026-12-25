@@ -304,6 +304,20 @@ eq(eapplied.reason:find("present", 1, true) ~= nil, true, "the loaded engine is 
 eq(#State.completion_edits(), 0, "no completion edit is recorded for the engine case")
 eq(State.skipped()[1].owner, "rust_analyzer", "the skip records the registry owner")
 
+for bufnr = 2, 5 do
+  Lsp.enable_completion(
+    bufnr,
+    7,
+    { completion = { enabled = true, autotrigger = true } },
+    lsp_env({
+      completion_engine = function()
+        return { engine = "nvim-cmp", source = "runtime" }
+      end,
+    })
+  )
+end
+eq(#State.skipped(), 1, "the same skip in more buffers is recorded once")
+
 State.reset()
 Lsp.apply(entry("rust_analyzer"), context("rust"), lsp_env())
 local iapplied = Lsp.enable_completion(
