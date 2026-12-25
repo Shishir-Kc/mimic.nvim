@@ -28,12 +28,12 @@ end
 
 M.reset()
 
----@param entry { id: integer, name: string }
+---@param entry { id: integer, name: string, owner: string }
 function M.add_client(entry)
   state.clients[#state.clients + 1] = entry
 end
 
----@return { id: integer, name: string }[]
+---@return { id: integer, name: string, owner: string }[]
 function M.clients()
   return state.clients
 end
