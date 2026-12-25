@@ -435,6 +435,58 @@ end)
 eq(in_fast_event, false, "install results arrive outside the fast event context")
 package.loaded["mason-registry"] = nil
 
+-- Headless driver used by install.sh --tools ---------------------------------
+
+local Headless = require("mimic.install.headless")
+
+local function headless_env(mason_opts, available)
+  local mason = fake_mason(mason_opts)
+  mason.available = function()
+    return available ~= false, available == false and "no mason" or nil
+  end
+  return {
+    mason = mason,
+    mason_available = function()
+      return true
+    end,
+    notify = function() end,
+    reapply = function() end,
+    -- Real tools on this machine must not change the outcome.
+    resolve = function(ctx, cfg)
+      ctx.availability = availability(ctx.language)
+      return Resolve.plan(ctx, cfg)
+    end,
+  }
+end
+
+Install.reset()
+local head_python = headless_env()
+eq(Headless.run("python", head_python), true, "headless install succeeds")
+eq(table.concat(head_python.mason.install_calls, ","), "basedpyright,ruff", "headless installs the proposal")
+
+local head_all = headless_env()
+eq(Headless.run("all", head_all), true, "all languages install")
+local requested = {}
+for _, name in ipairs(head_all.mason.install_calls) do
+  requested[name] = true
+end
+for _, name in ipairs({ "basedpyright", "rust-analyzer", "clangd", "google-java-format", "prettier" }) do
+  eq(requested[name], true, "all covers " .. name)
+end
+eq(requested.eslint_d, nil, "a tool mimic would not select is not installed")
+eq(requested.jdtls, nil, "jdtls waits for nvim-jdtls")
+
+local head_failed = headless_env({ install_results = { ruff = false } })
+eq(Headless.run("python,rust", head_failed), false, "a failed package fails the run")
+eq(vim.tbl_contains(head_failed.mason.install_calls, "rust-analyzer"), true, "a failure does not stop later languages")
+
+local head_unknown = headless_env()
+eq(Headless.run("python,cobol", head_unknown), false, "an unknown language fails")
+eq(#head_unknown.mason.install_calls, 0, "an unknown language installs nothing")
+eq(Headless.run("", headless_env()), false, "an empty language list fails")
+eq(Headless.run("python", headless_env(nil, false)), false, "missing Mason fails")
+Install.reset()
+
 -- Status uses the pure proposal and must not initialize Mason.
 local old_path = vim.env.PATH
 vim.env.PATH = "/nonexistent"
